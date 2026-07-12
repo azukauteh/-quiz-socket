@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>quiz-socket</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #14121f;
+    --panel: #1d1a2e;
+    --panel-border: #2c2842;
+    --text: #f2efea;
+    --muted: #8b87a0;
+    --buzzer: #ffb020;
+    --correct: #34d399;
+    --wrong: #fb4d3d;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: 'Inter', sans-serif;
+  }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+  .display { font-family: 'Space Grotesk', sans-serif; font-weight: 700; }
+
+  #app {
+    max-width: 720px; margin: 0 auto; padding: 32px 20px 80px;
+    min-height: 100%;
+  }
+
+  header.brand {
+    display: flex; align-items: baseline; gap: 10px; margin-bottom: 28px;
+  }
+  header.brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--buzzer); }
+  header.brand h1 { font-size: 20px; margin: 0; letter-spacing: -0.02em; }
+  header.brand span { color: var(--muted); font-size: 13px; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 14px; padding: 24px; margin-bottom: 16px;
+  }
+
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type=text] {
+    width: 100%; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid var(--panel-border); background: #100e1a; color: var(--text);
+    font-size: 15px; margin-bottom: 14px;
+  }
+  input[type=text]:focus { outline: 2px solid var(--buzzer); outline-offset: 1px; }
+  input.code-input { text-transform: uppercase; letter-spacing: 0.15em; font-family: 'JetBrains Mono', monospace; }
+
+  button {
+    cursor: pointer; border: none; border-radius: 8px; padding: 12px 18px;
+    font-size: 14px; font-weight: 600; font-family: 'Inter', sans-serif;
+  }
+  button.primary { background: var(--buzzer); color: #1c1305; width: 100%; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.ghost { background: transparent; border: 1px solid var(--panel-border); color: var(--text); }
+
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+
+  .hidden { display: none !important; }
+
+  .room-code-display {
+    font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700;
+    letter-spacing: 0.2em; color: var(--buzzer); text-align: center; margin: 6px 0 4px;
+  }
+  .room-code-hint { text-align: center; color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+
+  .player-chip {
+    display: inline-block; background: #100e1a; border: 1px solid var(--panel-border);
+    padding: 6px 12px; border-radius: 20px; margin: 4px 6px 0 0; font-size: 13px;
+  }
+
+  /* Countdown ring: the signature element. A real SVG stroke-dashoffset
+     animation driven by the server's timeLimitSeconds, not a decorative
+     spinner - the number and the ring always agree because both come
+     from the same countdown value. */
+  .ring-wrap { display: flex; justify-content: center; margin: 6px 0 20px; }
+  .ring-wrap svg { width: 92px; height: 92px; transform: rotate(-90deg); }
+  .ring-wrap circle.track { fill: none; stroke: var(--panel-border); stroke-width: 6; }
+  .ring-wrap circle.progress {
+    fill: none; stroke: var(--buzzer); stroke-width: 6; stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear, stroke 0.3s ease;
+  }
+  .ring-number {
+    position: absolute; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 26px;
+  }
+  .ring-container { position: relative; width: 92px; height: 92px; display: flex; align-items: center; justify-content: center; }
+
+  .q-meta { text-align: center; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .q-text { font-size: 22px; text-align: center; margin: 0 0 22px; line-height: 1.35; }
+
+  .options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .option-btn {
+    background: #100e1a; border: 1px solid var(--panel-border); color: var(--text);
+    padding: 18px 14px; border-radius: 10px; font-size: 15px; text-align: left;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .option-btn:hover:not(:disabled) { border-color: var(--buzzer); }
+  .option-btn:disabled { cursor: default; opacity: 0.65; }
+  .option-btn.correct { background: rgba(52,211,153,0.15); border-color: var(--correct); }
+  .option-btn.wrong { background: rgba(251,77,61,0.15); border-color: var(--wrong); }
+  .option-btn.picked { box-shadow: inset 0 0 0 2px var(--buzzer); }
+
+  .leaderboard { margin-top: 6px; }
+  .lb-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 4px; border-bottom: 1px solid var(--panel-border);
+    font-size: 14px;
+  }
+  .lb-row:last-child { border-bottom: none; }
+  .lb-rank { color: var(--muted); width: 24px; font-family: 'JetBrains Mono', monospace; }
+  .lb-score { font-family: 'JetBrains Mono', monospace; font-weight: 700; color: var(--buzzer); }
+
+  .status-line { color: var(--muted); font-size: 13px; text-align: center; margin-top: 10px; }
+  .error-banner {
+    background: rgba(251,77,61,0.12); border: 1px solid var(--wrong); color: var(--wrong);
+    padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="brand">
+    <span class="dot"></span>
+    <h1 class="display">quiz-socket</h1>
+    <span>real-time trivia</span>
+  </header>
+
+  <div id="errorBanner" class="error-banner hidden"></div>
+
+  <!-- LOBBY: create or join -->
+  <section id="lobby" class="panel">
+    <div class="row">
+      <div>
+        <label for="createName">Your name (host)</label>
+        <input type="text" id="createName" placeholder="e.g. Zukks">
+        <button class="primary" id="createBtn">Create room</button>
+      </div>
+      <div>
+        <label for="joinName">Your name (join)</label>
+        <input type="text" id="joinName" placeholder="e.g. Ada">
+        <label for="joinCode">Room code</label>
+        <input type="text" id="joinCode" class="code-input" placeholder="ABC123" maxlength="6">
+        <button class="ghost" id="joinBtn" style="width:100%">Join room</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- WAITING ROOM -->
+  <section id="waiting" class="panel hidden">
+    <div class="room-code-display" id="waitingCode">------</div>
+    <div class="room-code-hint">share this code — players join at this page</div>
+    <div id="playerList"></div>
+    <div id="hostControls" class="hidden" style="margin-top:18px;">
+      <button class="primary" id="startBtn">Start game</button>
+    </div>
+    <div id="waitingForHost" class="status-line hidden">Waiting for host to start&hellip;</div>
+  </section>
+
+  <!-- GAME SCREEN -->
+  <section id="game" class="panel hidden">
+    <div class="ring-wrap">
+      <div class="ring-container">
+        <svg viewBox="0 0 100 100">
+          <circle class="track" cx="50" cy="50" r="42"></circle>
+          <circle class="progress" id="ringProgress" cx="50" cy="50" r="42"></circle>
+        </svg>
+        <div class="ring-number" id="ringNumber">--</div>
+      </div>
+    </div>
+    <div class="q-meta" id="qMeta">Question 1 of 5</div>
+    <div class="q-text display" id="qText">Waiting for question&hellip;</div>
+    <div class="options" id="options"></div>
+    <div class="status-line" id="gameStatus"></div>
+  </section>
+
+  <!-- LEADERBOARD (shown during and after game) -->
+  <section id="leaderboardPanel" class="panel hidden">
+    <div class="q-meta">Leaderboard</div>
+    <div class="leaderboard" id="leaderboard"></div>
+  </section>
+
+  <!-- FINAL RESULTS -->
+  <section id="finalPanel" class="panel hidden">
+    <div class="q-text display">Game over</div>
+    <div class="leaderboard" id="finalLeaderboard"></div>
+    <button class="ghost" id="playAgainBtn" style="margin-top:16px;width:100%">Back to lobby</button>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+<script>
+(function () {
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 42;
+
+  const state = {
+    roomCode: null,
+    playerId: null,
+    isHost: false,
+    stompClient: null,
+    currentQuestionId: null,
+    hasAnsweredCurrent: false,
+    timerInterval: null,
+  };
+
+  const el = (id) => document.getElementById(id);
+  const show = (id) => el(id).classList.remove('hidden');
+  const hide = (id) => el(id).classList.add('hidden');
+
+  function showError(msg) {
+    el('errorBanner').textContent = msg;
+    show('errorBanner');
+    setTimeout(() => hide('errorBanner'), 4000);
+  }
+
+  function api(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(async (res) => {
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    });
+  }
+
+  function connectAndSubscribe(roomCode) {
+    const socket = new SockJS('/ws');
+    state.stompClient = Stomp.over(socket);
+    state.stompClient.debug = null;
+    state.stompClient.connect({}, () => {
+      state.stompClient.subscribe('/topic/rooms/' + roomCode, (frame) => {
+        handleEvent(JSON.parse(frame.body));
+      });
+    }, (err) => showError('Connection lost, refresh to reconnect.'));
+  }
+
+  function handleEvent(evt) {
+    switch (evt.type) {
+      case 'PLAYER_JOINED': renderPlayerList(evt.payload.players); break;
+      case 'GAME_STARTED':
+        hide('waiting'); show('game'); show('leaderboardPanel');
+        break;
+      case 'QUESTION': renderQuestion(evt.payload); break;
+      case 'ANSWER_RESULT': /* per-player result folded into leaderboard */ break;
+      case 'LEADERBOARD': renderLeaderboard(evt.payload, 'leaderboard'); break;
+      case 'QUESTION_ENDED': revealCorrect(evt.payload.correctIndex); break;
+      case 'GAME_FINISHED': showFinal(evt.payload); break;
+      case 'ERROR': showError(evt.payload.message); break;
+    }
+  }
+
+  function renderPlayerList(names) {
+    el('playerList').innerHTML = names.map(n => `<span class="player-chip">${escapeHtml(n)}</span>`).join('');
+  }
+
+  function renderQuestion(q) {
+    state.currentQuestionId = q.id;
+    state.hasAnsweredCurrent = false;
+    el('qMeta').textContent = `Question ${q.questionNumber} of ${q.totalQuestions}`;
+    el('qText').textContent = q.text;
+    el('gameStatus').textContent = '';
+    el('options').innerHTML = q.options.map((opt, i) =>
+      `<button class="option-btn" data-idx="${i}">${escapeHtml(opt)}</button>`
+    ).join('');
+    document.querySelectorAll('.option-btn').forEach(btn => {
+      btn.addEventListener('click', () => submitAnswer(parseInt(btn.dataset.idx, 10)));
+    });
+    startRing(q.timeLimitSeconds);
+  }
+
+  function startRing(totalSeconds) {
+    clearInterval(state.timerInterval);
+    let remaining = totalSeconds;
+    const ring = el('ringProgress');
+    ring.style.strokeDasharray = RING_CIRCUMFERENCE;
+    const update = () => {
+      const frac = Math.max(0, remaining / totalSeconds);
+      ring.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - frac);
+      ring.style.stroke = remaining <= 3 ? 'var(--wrong)' : 'var(--buzzer)';
+      el('ringNumber').textContent = Math.max(0, remaining);
+    };
+    update();
+    state.timerInterval = setInterval(() => {
+      remaining -= 1;
+      update();
+      if (remaining <= 0) clearInterval(state.timerInterval);
+    }, 1000);
+  }
+
+  function submitAnswer(optionIndex) {
+    if (state.hasAnsweredCurrent) return;
+    state.hasAnsweredCurrent = true;
+    document.querySelectorAll('.option-btn').forEach((btn, i) => {
+      btn.disabled = true;
+      if (i === optionIndex) btn.classList.add('picked');
+    });
+    el('gameStatus').textContent = 'Answer locked in.';
+    state.stompClient.send(`/app/rooms/${state.roomCode}/answer`, {}, JSON.stringify({
+      playerId: state.playerId,
+      questionId: state.currentQuestionId,
+      optionIndex: optionIndex,
+    }));
+  }
+
+  function revealCorrect(correctIndex) {
+    clearInterval(state.timerInterval);
+    document.querySelectorAll('.option-btn').forEach((btn, i) => {
+      btn.disabled = true;
+      if (i === correctIndex) btn.classList.add('correct');
+      else if (btn.classList.contains('picked')) btn.classList.add('wrong');
+    });
+  }
+
+  function renderLeaderboard(standings, targetId) {
+    el(targetId).innerHTML = standings.map((p, i) => `
+      <div class="lb-row">
+        <span><span class="lb-rank">#${i + 1}</span> ${escapeHtml(p.name)}</span>
+        <span class="lb-score">${p.score}</span>
+      </div>
+    `).join('');
+  }
+
+  function showFinal(standings) {
+    hide('game'); hide('leaderboardPanel'); show('finalPanel');
+    renderLeaderboard(standings, 'finalLeaderboard');
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  // --- Lobby actions ---
+  el('createBtn').addEventListener('click', async () => {
+    const name = el('createName').value.trim();
+    if (!name) return showError('Enter your name first.');
+    try {
+      const res = await api('/api/rooms', { hostName: name });
+      state.roomCode = res.roomCode;
+      state.playerId = res.hostPlayerId;
+      state.isHost = true;
+      enterWaitingRoom([name]);
+    } catch (e) { showError(e.message); }
+  });
+
+  el('joinBtn').addEventListener('click', async () => {
+    const name = el('joinName').value.trim();
+    const code = el('joinCode').value.trim().toUpperCase();
+    if (!name || !code) return showError('Enter your name and a room code.');
+    try {
+      const res = await api(`/api/rooms/${code}/join`, { playerName: name });
+      state.roomCode = res.roomCode;
+      state.playerId = res.playerId;
+      state.isHost = false;
+      enterWaitingRoom(res.currentPlayers);
+    } catch (e) { showError(e.message); }
+  });
+
+  function enterWaitingRoom(initialPlayers) {
+    hide('lobby');
+    show('waiting');
+    el('waitingCode').textContent = state.roomCode;
+    renderPlayerList(initialPlayers);
+    if (state.isHost) { show('hostControls'); } else { show('waitingForHost'); }
+    connectAndSubscribe(state.roomCode);
+  }
+
+  el('startBtn').addEventListener('click', () => {
+    state.stompClient.send(`/app/rooms/${state.roomCode}/start`, {}, JSON.stringify({}));
+  });
+
+  el('playAgainBtn').addEventListener('click', () => window.location.reload());
+})();
+</script>
+</body>
+</html>
