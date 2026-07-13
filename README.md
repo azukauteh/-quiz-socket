@@ -35,7 +35,6 @@ Players can create private game rooms, invite others using a unique room code, a
 
 # 🛠 Tech Stack
 
-## 🛠 Tech Stack
 | Category | Technology |
 |----------|------------|
 | Language | Java 17 |
@@ -81,7 +80,7 @@ src/
 
 ## Prerequisites
 
-- Java 17 or later
+- Java 17 
 - Maven 3.8+
 
 ---
